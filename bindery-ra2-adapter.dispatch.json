@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "repo_id": "bindery-ra2-adapter",
+  "authority_repo_uuid": "b3a2369e-26da-54dd-9291-3def2b725224",
+  "adoption_level": "guidance-only",
+  "routing": {
+    "default_harness": "caller",
+    "default_model_alias": "fast-build",
+    "action_classes": {
+      "plan": {
+        "enabled": true
+      },
+      "build": {
+        "enabled": true,
+        "review_required": true
+      },
+      "review": {
+        "enabled": true
+      },
+      "verify": {
+        "enabled": true,
+        "review_required": true
+      }
+    }
+  },
+  "skills": {
+    "template_root": "/projects/dev/agentops/templates/dispatch/skills",
+    "selected": [
+      "dispatch-plan",
+      "dispatch-build",
+      "dispatch-review",
+      "code-change-verification"
+    ]
+  },
+  "verification": {
+    "command_families": [
+      "unit"
+    ]
+  },
+  "hooks": {
+    "level": "none",
+    "publishers": []
+  }
+}
