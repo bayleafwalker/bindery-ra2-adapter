@@ -41,7 +41,8 @@ start() { # http-port provider relay-endpoint
 start "$native_http" bindery-native "127.0.0.1:$native_udp"
 start "$cncnet_http" cncnet-private "127.0.0.1:$v2"
 for url in "http://127.0.0.1:$native_http/v1/sessions/none" "http://127.0.0.1:$cncnet_http/v1/sessions/none" "http://127.0.0.1:$v2/status"; do
-  curl -s -o /dev/null --retry 50 --retry-delay 0 --retry-max-time 20 --retry-all-errors "$url"
+  curl -s -o /dev/null --retry 60 --retry-delay 1 --retry-max-time 60 --retry-all-errors "$url" || {
+    echo "$url did not answer within 60s" >&2; docker logs --tail 20 "$tunnel" >&2; tail -n 20 "$work"/*.log >&2; exit 1; }
 done
 # A dead control plane here means a port was already taken.
 for pid in "${pids[@]}"; do kill -0 "$pid"; done
