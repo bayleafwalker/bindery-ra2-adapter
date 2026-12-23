@@ -9,9 +9,11 @@ using Xunit;
 namespace Bindery.Ra2.Adapter.Tests;
 
 /// <summary>
-/// ERM-501: one session/client contract against both relay providers, using
-/// the adapter's real clients against a real control plane, Bindery's native
-/// relay and the pinned CnCNet tunnel container. The "players" are this test:
+/// ERM-501: one session/client contract against both relay providers: the
+/// adapter's control-plane, native-relay and tunnel-port clients against a real
+/// control plane, Bindery's native relay and the pinned CnCNet tunnel
+/// container. The adapter has no CnCNet datagram client, so this test frames
+/// those datagrams itself. The "players" are this test:
 /// no game, no spawner, so nothing here says either provider carries an RA2
 /// match. Run with deploy/provider-comparison/run.sh; skipped otherwise.
 /// </summary>
@@ -55,11 +57,14 @@ public sealed class ProviderComparisonTests
         await match.Second.Relay.SendAsync(match.First.Enrollment.ClientId, "after-end"u8.ToArray());
         Assert.Equal("after-end", await ReceiveTextAsync(match.First.Relay));
 
-        // A party the control plane never enrolled holds no transport key.
+        // Someone who knows an enrolled client id but not its transport key.
         await using BinderyRelayClient stranger = await BinderyRelayClient.ConnectAsync(
             match.First.Relay.Placement, match.Second.Enrollment.ClientId,
             Convert.ToBase64String(new byte[32]).TrimEnd('=').Replace('+', '-').Replace('/', '_'));
-        await stranger.SendAsync(match.First.Enrollment.ClientId, "forged"u8.ToArray());
+        // Several sends, so the sequence passes the genuine client's and the
+        // replay window cannot be what drops them.
+        for (int i = 0; i < 8; i++)
+            await stranger.SendAsync(match.First.Enrollment.ClientId, "forged"u8.ToArray());
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ReceiveTextAsync(match.First.Relay, TimeSpan.FromSeconds(1)));
     }
 
@@ -82,24 +87,29 @@ public sealed class ProviderComparisonTests
         using HttpClient tunnel = new();
         IReadOnlyList<int> ids = await TunnelPortAllocation.RequestAsync(tunnel, Url("BINDERY_COMPARISON_TUNNEL_V2"), 2);
         IPEndPoint endpoint = new(IPAddress.Parse(match.First.Configuration.RelayHost!), match.First.Configuration.RelayPort!.Value);
-        await ExchangeThroughTunnelAsync(endpoint, ids[0], ids[1]);
+        // The tunnel binds an id to the address that first used it, so the same
+        // sockets are kept to ask what happens after the session ends.
+        using UdpClient first = new(AddressFamily.InterNetwork);
+        using UdpClient second = new(AddressFamily.InterNetwork);
+        await ExchangeThroughTunnelAsync(endpoint, ids[0], ids[1], first, second);
         await contract.EndAsync(match.First.Configuration, match.Second.Configuration, match.Session.SessionId);
 
         // Incompatibility: the tunnel has no notion of the session. A party
         // that never enrolled gets its own ids and is carried, and ids from an
         // ended session are not revoked.
+        await ExchangeThroughTunnelAsync(endpoint, ids[0], ids[1], first, second);
         IReadOnlyList<int> strangers = await TunnelPortAllocation.RequestAsync(tunnel, Url("BINDERY_COMPARISON_TUNNEL_V2"), 2);
-        await ExchangeThroughTunnelAsync(endpoint, strangers[0], strangers[1]);
+        using UdpClient third = new(AddressFamily.InterNetwork);
+        using UdpClient fourth = new(AddressFamily.InterNetwork);
+        await ExchangeThroughTunnelAsync(endpoint, strangers[0], strangers[1], third, fourth);
     }
 
     /// <summary>
     /// CnCNet tunnel V2 framing: two big-endian 16-bit ids, then payload. The
     /// tunnel forwards the datagram unchanged to the receiver id's address.
     /// </summary>
-    private static async Task ExchangeThroughTunnelAsync(IPEndPoint tunnel, int firstId, int secondId)
+    private static async Task ExchangeThroughTunnelAsync(IPEndPoint tunnel, int firstId, int secondId, UdpClient first, UdpClient second)
     {
-        using UdpClient first = new(AddressFamily.InterNetwork);
-        using UdpClient second = new(AddressFamily.InterNetwork);
         byte[] Frame(int from, int to, string text)
         {
             byte[] datagram = new byte[4 + text.Length];
@@ -118,7 +128,10 @@ public sealed class ProviderComparisonTests
         Assert.Equal(reply, (await first.ReceiveAsync(timeout.Token)).Buffer);
         byte[] forward = Frame(firstId, secondId, "a-to-b");
         await first.SendAsync(forward, tunnel, timeout.Token);
-        Assert.Equal(forward, (await second.ReceiveAsync(timeout.Token)).Buffer);
+        // On a reused socket pair the second's queue may still hold a "hello".
+        byte[] got = (await second.ReceiveAsync(timeout.Token)).Buffer;
+        if (!got.AsSpan().SequenceEqual(forward)) got = (await second.ReceiveAsync(timeout.Token)).Buffer;
+        Assert.Equal(forward, got);
     }
 
     private static async Task<string> ReceiveTextAsync(BinderyRelayClient relay, TimeSpan? wait = null)

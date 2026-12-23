@@ -30,9 +30,11 @@ docker run -d --name "$tunnel" -p "127.0.0.1:$v2:50000/tcp" -p "127.0.0.1:$v2:50
 
 (cd "$core" && go build -o "$work/control-plane" ./cmd/bindery-external-runtime)
 revision="$(git -C "$core" rev-parse HEAD)"
+dirty=""
+[ -z "$(git -C "$core" status --porcelain)" ] || dirty=" with uncommitted changes (not evidence for that commit)"
 start() { # http-port provider relay-endpoint
   BINDERY_EXTERNAL_RUNTIME_ADDR="127.0.0.1:$1" BINDERY_RELAY_PROVIDER="$2" \
-  BINDERY_RELAY_ENDPOINT="$3" BINDERY_BUILD_REVISION="$revision" \
+  BINDERY_RELAY_ENDPOINT="$3" BINDERY_RELAY_ADDR="127.0.0.1:${3##*:}" BINDERY_BUILD_REVISION="$revision" \
   BINDERY_STATE_PATH="$work/$2.json" "$work/control-plane" >"$work/$2.log" 2>&1 &
   pids+=($!)
 }
@@ -45,7 +47,7 @@ done
 for pid in "${pids[@]}"; do kill -0 "$pid"; done
 
 echo "tunnel image: $image"
-echo "control plane: bindery-core $revision"
+echo "control plane: bindery-core $revision$dirty"
 BINDERY_COMPARISON_NATIVE_URL="http://127.0.0.1:$native_http" \
 BINDERY_COMPARISON_CNCNET_URL="http://127.0.0.1:$cncnet_http" \
 BINDERY_COMPARISON_TUNNEL_V2="http://127.0.0.1:$v2" \
