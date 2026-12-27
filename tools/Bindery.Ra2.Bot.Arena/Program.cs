@@ -577,7 +577,12 @@ public static class Program
         // No model is ever asked: a fake context keeps credential resolution out of a replay entirely.
         ArenaRunContext context = new(llmFake: true, manifest.LlmLatencySeconds);
         BotAgentFactory factory = new(rules, playbooks, context);
-        ReplayAgentFactory replayFactory = new(factory, manifest.Arm, recorded);
+        string? closureVersion = manifest.Fingerprint?.GetValueOrDefault("requestClosureVersion");
+        if (closureVersion is not null && closureVersion != ArenaScheduling.RequestClosureVersion)
+        {
+            throw new ArgumentException($"Unsupported request closure record version '{closureVersion}'.");
+        }
+        ReplayAgentFactory replayFactory = new(factory, manifest.Arm, recorded, closureVersion is not null);
         SimMap map = SimMaps.All.SingleOrDefault(m => m.Map.MapId == manifest.Map) ?? throw new ArgumentException($"Unknown map '{manifest.Map}'.");
         IReadOnlyList<DecisionRecord> replayed = [];
         MatchRunner.Run(manifest.Arm, manifest.Opponent, map, manifest.Split, manifest.Seed, manifest.MaxSeconds, rules, replayFactory,
@@ -653,7 +658,7 @@ public static class Program
     }
 
     /// <summary>Builds the recorded arm as a replay and every other side as usual.</summary>
-    private sealed class ReplayAgentFactory(BotAgentFactory inner, ArmSpec arm, IReadOnlyList<DecisionRecord> recorded) : IArenaAgentFactory
+    private sealed class ReplayAgentFactory(BotAgentFactory inner, ArmSpec arm, IReadOnlyList<DecisionRecord> recorded, bool recordMatchEndClosures) : IArenaAgentFactory
     {
         public ReplayStrategist? Primary { get; private set; }
 
@@ -663,6 +668,7 @@ public static class Program
         {
             if (spec != arm) return inner.Create(spec, player, faction, map, seed);
             BotArenaAgent agent = inner.CreateReplay(spec, player, faction, map, seed, recorded, out ReplayStrategist primary, out ReplayStrategist? shadow);
+            agent.RecordMatchEndClosures = recordMatchEndClosures;
             Primary = primary;
             Shadow = shadow;
             return agent;

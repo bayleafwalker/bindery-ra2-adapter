@@ -11,6 +11,9 @@ public static class RuntimeRecordKinds
     /// <summary>A strategist request was started (role, strategist, trigger).</summary>
     public const string Request = "strategy.request";
 
+    /// <summary>A match ended before the scheduler collected a request's result. It is not a strategist failure.</summary>
+    public const string RequestClosed = "strategy.request_closed";
+
     /// <summary>The operational planner threw; the previous plan stays in force.</summary>
     public const string PlanFailed = "operations.failed";
 

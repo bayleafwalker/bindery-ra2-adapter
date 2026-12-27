@@ -30,6 +30,9 @@ public sealed class BotArenaAgent : IArenaAgent
 
     public BotRuntime Runtime => runtime;
 
+    // Legacy manifests were produced before request closures were recorded.
+    internal bool RecordMatchEndClosures { get; set; } = true;
+
     public ArenaAgentStats Stats { get; } = new();
 
     public IReadOnlyList<DecisionRecord> DecisionLog => log.Records;
@@ -52,6 +55,7 @@ public sealed class BotArenaAgent : IArenaAgent
         // The result goes into the log itself, so a post-game report (and a replay) sees how the match ended.
         if (runtime.CurrentFeatures is { } last)
         {
+            if (RecordMatchEndClosures) runtime.Scheduler.RecordMatchEnd(last);
             log.Write(new DecisionRecord(DecisionRecordKinds.MatchResult, last.Time, last.SnapshotVersion, BotJson.ToElement(new
             {
                 result = won switch { true => "won", false => "lost", null => "draw" },
@@ -84,8 +88,8 @@ public sealed class BotArenaAgent : IArenaAgent
     /// Distilled decisions and escalations, from the log: every primary request to the distilled strategist is a
     /// decision, and every one its own model did not answer is an escalation. Its own answers are the proposals of
     /// source Distilled (the model itself always answers, at once); everything else was escalated, whether the inner
-    /// strategist answered, failed, or was still waiting when the match ended (the scheduler cancels that request
-    /// without a record, so counting only answers and failures would undercount escalations).
+    /// strategist answered, failed, or remained uncollected when the match ended. Request closures are not
+    /// failures, so counting only answers and failures would undercount escalations.
     /// </summary>
     private void CountDistillation()
     {
