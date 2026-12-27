@@ -44,6 +44,7 @@ public static class ArenaScheduling
     }
 
     private static readonly ConditionalWeakTable<CliOptions, IReadOnlyDictionary<string, string>> Fingerprints = new();
+    internal const string RequestClosureVersion = "1";
 
     /// <summary>
     /// What besides the job itself decides a match's result, recorded with each match and compared by <c>--resume</c> so a
@@ -57,6 +58,7 @@ public static class ArenaScheduling
         return Fingerprints.GetValue(options, static o => new SortedDictionary<string, string>(StringComparer.Ordinal)
         {
             ["code"] = CodeIdentity(),
+            ["requestClosureVersion"] = RequestClosureVersion,
             ["rules"] = RulesHash(o.RulesPath),
             ["playbooks"] = PlaybooksHash(o.PlaybookFiles),
             ["knobs"] = string.Join(",", o.ArmKnobs.OrderBy(static k => k.Key, StringComparer.Ordinal).Select(static k => string.Create(CultureInfo.InvariantCulture, $"{k.Key}={k.Value:R}"))),

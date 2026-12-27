@@ -213,6 +213,29 @@ public sealed class StrategyScheduler : IDisposable
         return new SchedulerTickReport(!ReferenceEquals(before, arbiter.Active), collected, started);
     }
 
+    /// <summary>
+    /// Record the scheduler requests still uncollected at the final match frame.
+    /// Finish takes its log and metric snapshot before disposal; do not poll,
+    /// classify a model result or alter cancellation timing here.
+    /// </summary>
+    public void RecordMatchEnd(StrategicFeatures features)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        ArgumentNullException.ThrowIfNull(features);
+        foreach (Request? request in new[] { primaryRequest, fallbackRequest, shadowRequest })
+        {
+            if (request is null) continue;
+            log.Write(new DecisionRecord(RuntimeRecordKinds.RequestClosed, features.Time, features.SnapshotVersion, BotJson.ToElement(new
+            {
+                role = request.Role,
+                strategistId = request.Strategist.Id,
+                requestVersion = request.SnapshotVersion,
+                requestFrame = request.SnapshotTime.Frame,
+                reason = "match_ended",
+            })));
+        }
+    }
+
     public void Dispose()
     {
         if (disposed) return;
